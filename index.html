@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Киношка</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<meta name="theme-color" content="#141229">
+<meta name="claude:search" content="Личный список фильмов, сериалов, мультфильмов и аниме. Можно записывать, что хочется посмотреть, и отмечать просмотренное. Четыре вкладки, списки «Хочу», «Смотрю» и «Посмотрел», оценки, поиск и счётчик серий, удобно на телефоне.">
+<link href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;600&family=Unbounded:wght@600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light;--bg:#eef0f7;--card:#fff;--ink:#1d1a3a;--mute:#66637f;--line:#d5d6e6;--accent:#5b3fd6;--on:#fff;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#141229;--card:#211e3d;--ink:#f1efff;--mute:#a6a2c4;--line:#38345c;--accent:#ffcb47;--on:#1d1a3a}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#141229;--card:#211e3d;--ink:#f1efff;--mute:#a6a2c4;--line:#38345c;--accent:#ffcb47;--on:#1d1a3a}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.4 "Golos Text",system-ui,sans-serif}
+main{max-width:34rem;margin:0 auto;padding:16px}
+h1{font:600 1.5rem "Unbounded",system-ui,sans-serif;margin:8px 0 16px}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;background:none;border:0}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+.tabs{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:2px solid var(--line)}
+.tabs button{padding:10px 0;font-size:.82rem;color:var(--mute);border-bottom:3px solid transparent}
+.tabs [aria-pressed="true"]{color:var(--ink);font-weight:600;border-color:var(--accent)}
+.seg{display:flex;gap:8px;margin:14px 0}
+.seg button{flex:1;padding:10px;border:1px solid var(--line);border-radius:99px}
+.seg [aria-pressed="true"],#add button{background:var(--accent);border-color:var(--accent);color:var(--on);font-weight:600}
+#add{display:flex;gap:8px;margin-bottom:14px}
+#add input{flex:1;min-width:0;padding:12px;border-radius:10px;border:1px solid var(--line);background:var(--card)}
+#add button{padding:0 16px;border-radius:10px}
+button:disabled{opacity:.5}
+ul{list-style:none;margin:0;padding:0}
+li{display:flex;align-items:center;gap:10px;background:var(--card);border-radius:6px 14px 14px 6px;border-left:6px dotted var(--accent);margin-bottom:8px;padding:8px 8px 8px 10px}
+li span{flex:1;overflow-wrap:anywhere}
+.mark{flex:none;width:40px;height:40px;border-radius:50%;border:2px solid var(--accent);font-weight:700}
+.del{color:var(--mute);min-width:40px;height:40px;font-size:.9rem}
+li{flex-wrap:wrap}
+#q{width:100%;padding:10px 14px;margin:14px 0 0;border-radius:99px;border:1px solid var(--line);background:var(--card)}
+.extra{flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding-left:50px;color:var(--mute);font-size:.9rem}
+.extra button,.extra select{min-width:40px;height:36px;border:1px solid var(--line);border-radius:8px;background:var(--card);color:var(--ink)}
+.extra select{padding:0 8px;font:inherit;margin-right:auto}
+#rf{width:100%;margin-top:8px;padding:10px 14px;border-radius:99px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit}
+.seg button{padding:10px 4px;font-size:.9rem}
+.extra .watch{padding:0 12px}
+.extra div select{margin:0}
+#empty,#note{color:var(--mute);text-align:center;font-size:.9rem}
+</style>
+</head>
+<body>
+<main>
+<h1>Киношка</h1>
+<nav class="tabs" id="tabs"></nav>
+<input id="q" type="search" placeholder="Поиск по всем спискам" aria-label="Поиск">
+<select id="rf" aria-label="Поиск по оценке"><option value="0">Любая оценка</option></select>
+<div class="seg" id="seg"></div>
+<form id="add"><input id="title" maxlength="150" autocomplete="off" aria-label="Название"><button id="go" disabled>Добавить</button></form>
+<ul id="list"></ul>
+<p id="empty">Загружаю…</p>
+<p id="note" role="status"></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const types={film:["Фильмы","фильма"],series:["Сериалы","сериала"],cartoon:["Мульты","мультфильма"],anime:["Аниме","аниме"]};
+const stat=x=>x.done?2:x.watching?1:0;
+let type="film",list=0,items=[],col=null,ready=false;
+const KEY="watchlist";
+const note=t=>$("note").textContent=t;
+function local(){try{return JSON.parse(localStorage.getItem(KEY))||[]}catch(e){return[]}}
+function saveLocal(){try{localStorage.setItem(KEY,JSON.stringify(items))}catch(e){note("Не получилось сохранить на этом устройстве.")}}
+function fail(){note("Не получилось сохранить. Проверьте интернет и попробуйте ещё раз.")}
+function save(it){
+ if(col){col.doc(it.id).set({title:it.title,type:it.type,done:it.done,at:it.at,rating:it.rating||0,ep:it.ep||0,watching:!!it.watching,season:it.season||1,pos:it.pos||0}).catch(fail)}
+ else{items=items.filter(x=>x.id!==it.id).concat(it);saveLocal();render()}
+}
+function remove(id){
+ if(col)col.doc(id).delete().catch(fail);
+ else{items=items.filter(x=>x.id!==id);saveLocal();render()}
+}
+function btn(text,pressed,fn){const b=document.createElement("button");b.type="button";b.textContent=text;if(pressed!==null)b.setAttribute("aria-pressed",pressed);b.onclick=fn;return b}
+function render(){
+ $("tabs").replaceChildren(...Object.keys(types).map(k=>btn(types[k][0],k===type,()=>{type=k;render()})));
+ const mine=items.filter(x=>x.type===type);
+ $("seg").replaceChildren(...["Хочу","Смотрю","Посмотрел"].map((t,v)=>btn(t+(ready?" "+mine.filter(x=>stat(x)===v).length:""),v===list,()=>{list=v;render()})));
+ $("title").placeholder="Название "+types[type][1];
+ $("go").disabled=!ready;
+ const q=$("q").value.trim().toLowerCase();
+ const rf=+$("rf").value,find=!!(q||rf);
+ const shown=(find?items.filter(x=>x.title.toLowerCase().includes(q)&&(!rf||(x.done&&x.rating===rf))):mine.filter(x=>stat(x)===list)).sort((a,b)=>b.at-a.at);
+ $("seg").style.display=$("add").style.display=find?"none":"";
+ $("list").replaceChildren(...shown.map(it=>{
+  const li=document.createElement("li"),s=document.createElement("span");s.textContent=it.title;
+  const m=btn(it.done?"✓":"",null,()=>save({...it,done:!it.done,watching:false,at:Date.now()}));m.className="mark";
+  m.setAttribute("aria-label",it.done?"Вернуть в «Хочу посмотреть»":"Отметить как просмотренное");
+  const d=btn("✕",null,()=>{if(d.dataset.sure)remove(it.id);else{d.dataset.sure=1;d.textContent="Удалить?";setTimeout(()=>{delete d.dataset.sure;d.textContent="✕"},3000)}});d.className="del";d.setAttribute("aria-label","Удалить");
+  li.append(m,s,d);
+  const x=document.createElement("div");x.className="extra";
+  if(find){const w=document.createElement("small");w.textContent=types[it.type][0]+", "+["хочу посмотреть","смотрю","посмотрел"][stat(it)];w.style.flexBasis="100%";x.append(w)}
+  if(it.done){const r=document.createElement("select");r.setAttribute("aria-label","Оценка");
+   for(let i=0;i<=10;i++)r.add(new Option(i?"★ "+i+" из 10":"Без оценки",i));
+   r.value=it.rating||0;r.onchange=()=>save({...it,rating:+r.value});x.append(r)}
+  if(!it.done){const b=btn(it.watching?"Отложить":"▶ Начать смотреть",null,()=>save({...it,watching:!it.watching,at:Date.now()}));b.className="watch";x.append(b)}
+  if(it.type==="series"||it.type==="anime"){const k=it.season||1,c=document.createElement("span");c.textContent="Сезон: "+k;
+   const a=btn("−",null,()=>save({...it,season:Math.max(1,k-1)})),b=btn("+",null,()=>save({...it,season:k+1})),g=document.createElement("div");
+   g.style.cssText="flex-basis:100%;display:flex;align-items:center;gap:8px";a.setAttribute("aria-label","Убавить сезон");b.setAttribute("aria-label","Добавить сезон");g.append(c,a,b);x.append(g)}
+  if(it.type==="series"||it.type==="anime"){const n=it.ep||0,c=document.createElement("span");c.style.flex="none";c.textContent="Серий: "+n;
+   const minus=btn("−",null,()=>save({...it,ep:Math.max(0,n-1)})),plus=btn("+",null,()=>save({...it,ep:n+1}));
+   minus.setAttribute("aria-label","Убавить серию");plus.setAttribute("aria-label","Добавить серию");x.append(c,minus,plus)}
+  if(stat(it)===1){const p=it.pos||0,g=document.createElement("div");g.style.cssText="flex-basis:100%;display:flex;flex-wrap:wrap;align-items:center;gap:6px";g.append("Остановился:");
+   const sel=[[5,"ч",Math.floor(p/3600)],[59,"мин",Math.floor(p/60)%60],[59,"сек",p%60]].map(([max,unit,val])=>{const e=document.createElement("select");e.setAttribute("aria-label",unit);for(let i=0;i<=max;i++)e.add(new Option(i+" "+unit,i));e.value=val;g.append(e);return e});
+   sel.forEach(e=>e.onchange=()=>save({...it,pos:Math.min(18000,sel[0].value*3600+sel[1].value*60+ +sel[2].value)}));x.append(g)}
+  if(x.children.length)li.append(x);
+  return li}));
+ $("empty").textContent=!ready?"Загружаю…":shown.length?"":find?"Ничего не найдено.":list===2?"Пока пусто. Отметьте кружком то, что посмотрели.":list===1?"Пока пусто. Нажмите «Начать смотреть» у записи или впишите название выше.":"Пока пусто. Впишите название выше.";
+}
+$("add").onsubmit=e=>{e.preventDefault();const t=$("title").value.trim();if(!t||!ready)return;
+ save({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:t,type,done:list===2,watching:list===1,at:Date.now()});$("title").value=""};
+for(let i=10;i>0;i--)$("rf").add(new Option("★ "+i+" из 10",i));
+$("q").oninput=$("rf").onchange=render;
+function useLocal(){col=null;items=local();ready=true;note("Списки сохраняются только на этом устройстве.");render()}
+render();
+(async()=>{
+ try{
+  const db=window.claude&&await window.claude.use("db"),user=db&&await window.claude.use("user");
+  const id=user&&await user.id();
+  if(!id)return useLocal();
+  col=db.collection("data/users/"+id);
+  col.onSnapshot(s=>{items=s.docs.map(d=>({...d.data(),id:d.id}));ready=true;note("");render()},()=>{ready=false;render();$("empty").textContent="";note("Не удалось загрузить списки. Откройте страницу заново.")});
+  setTimeout(()=>{if(!ready)note("Загрузка идёт долго. Проверьте интернет.")},10000);
+ }catch(e){useLocal()}
+})();
+</script>
+</body>
+</html>
